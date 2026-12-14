@@ -1,61 +1,175 @@
-# Demo Devices Template
+# TP-Link Easy Smart
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+Follows your **TP-Link Easy Smart switches** (TL-SG105E, TL-SG108E,
+TL-SG108PE, TL-SG116E, TL-SG1016DE…) on your local network, through their web
+interface: the link, the packets and the errors of each port, the power each
+PoE port delivers, and, if you allow it, the PoE of a port turned on, off or
+restarted.
 
-## What you get
+> **Developed without the hardware: feedback welcome.** The integration was
+> tested against a fake switch serving pages captured from a real TL-SG108E
+> and pages shaped like those of the PoE models, not against a real switch.
+> Please report what you see in the
+> [issues](https://github.com/guim31/gladys-tplink-easy-smart/issues) or on
+> the Gladys forum.
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+This integration is not affiliated with TP-Link.
 
-## Configuration
+## What you need
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+- Gladys Assistant 5.2.0 or later.
+- One or more TP-Link Easy Smart switches with their web interface on (it is
+  on by default), older or recent firmware.
+- The user name and password of that web interface (admin until you change
+  them), and a fixed address for each switch in your router.
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+The "Easy Smart Configuration Utility" is not needed. Smart (JetStream) and
+Omada switches use another interface and are not supported: the connection
+test says so.
 
-## Actions
+## Set up
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+### The configuration
 
-## Scenes
+- **Switch addresses**: the IP addresses of the switches, separated by commas
+  (`192.168.0.1, 192.168.0.2`). Plain HTTP, port 80 unless you type another
+  one (`192.168.0.1:8080`).
+- **User name** and **Password**: those of the web interface, shared by every
+  switch of the list.
+- **Ports followed**: the ports that get their own device in Gladys, for
+  example `1-4, 8`. Empty: every port.
+- **Refresh interval**: how often each switch is read, 1 minute by default.
+- **Allow PoE control**: off by default. Ticked, Gladys can turn the PoE of a
+  port on, off or restart it: a camera or an access point powered by the
+  switch loses its power. Untick it to stay read only.
+- **Language of the names**: the language of the device and feature names, set
+  when they are added to Gladys.
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+Then use **Test the connection**: it logs in to every switch again and gives,
+for each one, its model, its firmware and its ports up, or what goes wrong.
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+### Adding the devices
+
+The switch and each port followed appear in the **Discovery** tab of the
+integration. Add those you want: their features receive their values at the
+next reading.
+
+## The devices
+
+They are identified by the MAC address of the switch: changing its IP address
+keeps their history.
+
+### The switch
+
+Named as its description in its web interface (or after its model):
+
+- **Online**: 1 while the switch answers.
+- **Ports up**: the number of ports with a link, among all its ports.
+- **PoE power (total)**: on a PoE model, the power delivered by all the PoE
+  ports, in watts.
+
+### The ports
+
+One device per port followed ("Garage port 3"):
+
+- **Link**: 1 when a cable is connected and the link is up;
+- **Speed**: the speed of the link in Mbit/s, 0 without link;
+- **Packets received per second** and **Packets sent per second**: averaged
+  over the refresh interval, from the counters of two readings (these switches
+  count packets, not bytes);
+- **Errors**: the bad packets received and sent since the counters were
+  cleared (a cable or a connector going bad);
+- on a PoE port, **PoE**: 1 when its PoE is enabled (a switch you can use
+  only when PoE control is allowed), and **PoE power**: what it delivers, in
+  watts.
+
+After ticking or unticking **Allow PoE control**, use **Update** on the ports
+in the Discovery tab so that the PoE features follow.
 
 ## Dashboard
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+The **TP-Link switch** widget shows a switch (the one chosen in its settings,
+else the first one): the ports up, the total PoE power, then a row per
+connected port with its speed and its PoE power ("All the ports" in
+**Ports shown** lists every port, 10 at most). **Show the PoE power** hides the
+PoE figures. When PoE control is allowed, a **Restart a PoE port** button asks
+for the port, then for a confirmation; **Show the restart button** hides it.
+
+## Scenes
+
+### Triggers
+
+- **Switch port down**: a port with a link at the previous reading has lost
+  it (cable unplugged, device off or crashed). Filters: the switch and the
+  port number, empty for any. Variables: the switch, the port and the name of
+  its device. A PoE command of the integration never fires it for its port,
+  during a few minutes.
+- **Switch unreachable**: a switch no longer answers, two readings in a row.
+  Variables: the switch and the reason.
+- **Switch reachable again**: it answers again, with the length of the outage
+  in minutes.
+
+### Actions
+
+Both are refused (the scene logs it and continues) unless **Allow PoE
+control** is ticked:
+
+- **Turn the PoE of a port on or off**: the switch, the port number, on or
+  off. The PoE page is read again after the command: the action fails if the
+  switch did not apply it.
+- **Restart the PoE of a port**: cuts the PoE of the port for 5 seconds, then
+  turns it on again; the device it powers restarts.
+
+When a port device is chosen instead of the switch, its own port is used.
+
+### Scene ideas
+
+- "Switch port down" on the port of a camera → a notification with
+  `{{triggerEvent.data.port_name}}`.
+- Every night at 1 am, **Turn the PoE of a port on or off** off on the port of
+  an access point, on again at 7 am.
+- An access point no longer answers a ping → **Restart the PoE of a port**.
+
+## How often the switches are read
+
+Every refresh interval, each switch is read: its system page, its port
+statistics and, on a PoE model, its PoE page. The session is kept between two
+readings and closed when the integration stops. Only the values that change
+are sent to Gladys.
 
 ## Troubleshooting
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+- **User name or password refused by the switch**: check them in the web
+  interface. After a refusal, the integration waits 5 minutes before trying
+  again (the switch may lock its interface after a few failed logins).
+- **Too many users logged in**: log out of the web interface in your browser,
+  or wait for its session to expire.
+- **The switch asks for a new password**: after a reset, the switch wants a
+  new password before anything else. Set it in its web interface, then in the
+  configuration: the integration never sends a password the switch would take
+  as the new one.
+- **No TP-Link Easy Smart switch at this address**: something answers, but not
+  the login page of an Easy Smart switch.
+- **The switch does not answer at this address**: check the address and that
+  Gladys reaches the network of the switch.
+- With `LOG_LEVEL=debug`, the logs show every reading.
+
+## Limits
+
+- The web interface of these switches keeps very few sessions: logging in from
+  your browser may log the integration out, and the other way round. The
+  integration logs in again at the next reading.
+- The password travels on your network in clear, and the session in plain
+  HTTP: this is how the switch works. Keep it on a trusted network.
+- These switches count packets, not bytes: no traffic in Mbit/s. The packet
+  rates are averages over the refresh interval.
+- Ports, PoE and names are read; VLANs, port settings, QoS, the PoE budget and
+  the reboot of the switch are not managed.
+- Credits: the protocol comes from
+  [hass_tplink_easy_smart](https://github.com/vmakeev/hass_tplink_easy_smart)
+  by Vladimir Makeev (MIT), the Home Assistant integration; the TL-SG108E pages
+  of the tests were published by
+  [Jitsusama/core.nix](https://github.com/Jitsusama/core.nix) (MIT), and the
+  login and PoE pages follow
+  [tplink-easysmart-mcp](https://github.com/ebenezer-isaac/tplink-easysmart-mcp)
+  (MIT).

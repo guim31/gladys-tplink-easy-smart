@@ -1,8 +1,8 @@
 {
-  "name": "gladys-integration-template-js",
+  "name": "gladys-tplink-easy-smart",
   "version": "1.0.0",
   "private": true,
-  "description": "Official starter template to build an external integration for Gladys Assistant with the JavaScript SDK.",
+  "description": "TP-Link Easy Smart switches integration for Gladys Assistant: link, packets, errors and PoE of each port, PoE control.",
   "type": "module",
   "main": "index.js",
   "scripts": {
