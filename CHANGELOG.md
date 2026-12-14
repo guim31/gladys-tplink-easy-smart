@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
 ### Added
 
 - TP-Link Easy Smart switches (TL-SG105E, TL-SG108E, TL-SG108PE, TL-SG116E,
@@ -28,3 +30,6 @@ the notes of the version's GitHub Release.
   port, a button to restart the PoE of a port.
 - "Test the connection", and documentation in English, French, German and
   Spanish.
+
+[Unreleased]: https://github.com/guim31/gladys-tplink-easy-smart/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/guim31/gladys-tplink-easy-smart/releases/tag/v1.0.0
