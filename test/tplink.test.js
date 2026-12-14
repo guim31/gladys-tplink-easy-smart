@@ -182,6 +182,11 @@ test('nothing at the address, or another web server', async (t) => {
   const { fake, client: other } = await start(t, 'TL-SG108E');
   fake.loginPage = () => '<html><body>Some router</body></html>';
   await assert.rejects(other.read(), { kind: ERROR_KINDS.UNSUPPORTED });
+  assert.equal(
+    fake.requests.filter((r) => r.path === '/logon.cgi').length,
+    0,
+    'the credentials are never sent to another server',
+  );
 });
 
 test('a login silently ignored ends in an error, not a loop', async (t) => {

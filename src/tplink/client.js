@@ -138,16 +138,22 @@ export class SwitchClient {
     this.cookies.clear();
     const page = await this.send(PAGES.login);
     const shown = page.status === 200 ? parseLoginPage(page.text) : null;
-    if (!shown && page.status === 200) {
+    if (!shown) {
       // Older firmware binds the session to the client address: after a
       // restart without logout, "/" serves the interface itself.
-      const system = await this.send(PAGES.system);
-      if (system.status === 200 && readVariables(system.text).info_ds !== undefined) {
+      const system = page.status === 200 ? await this.send(PAGES.system) : null;
+      if (system?.status === 200 && readVariables(system.text).info_ds !== undefined) {
         this.loggedIn = true;
         return;
       }
+      // Something else answers at this address: the credentials are never sent to it.
+      throw new TplinkError(
+        ERROR_KINDS.UNSUPPORTED,
+        `no Easy Smart login page at this address (HTTP ${page.status})`,
+        { status: page.status },
+      );
     }
-    if (shown?.error === 6) {
+    if (shown.error === 6) {
       // A POST now would set the password of the switch.
       throw new TplinkError(ERROR_KINDS.PASSWORD_CHANGE, LOGIN_ERRORS[6][1]);
     }
@@ -168,13 +174,9 @@ export class SwitchClient {
     }
     const result = answer.status === 200 ? parseLoginPage(answer.text) : null;
     if (!result) {
-      throw new TplinkError(
-        shown ? ERROR_KINDS.PROTOCOL : ERROR_KINDS.UNSUPPORTED,
-        shown
-          ? `login answered HTTP ${answer.status}`
-          : `no Easy Smart login page at this address (HTTP ${page.status})`,
-        { status: answer.status },
-      );
+      throw new TplinkError(ERROR_KINDS.PROTOCOL, `login answered HTTP ${answer.status}`, {
+        status: answer.status,
+      });
     }
     if (result.error === 0) {
       this.loggedIn = true;

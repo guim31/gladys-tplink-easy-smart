@@ -66,6 +66,12 @@ export const TEXT = {
     de: 'Neu zu startender Port',
     es: 'Puerto que reiniciar',
   },
+  unknownAction: {
+    en: 'Unknown action',
+    fr: 'Action inconnue',
+    de: 'Unbekannte Aktion',
+    es: 'Acción desconocida',
+  },
   noPort: {
     en: 'Choose the port to restart.',
     fr: 'Choisissez le port à redémarrer.',
@@ -224,7 +230,7 @@ async function getSwitch(hub, { settings = {}, language = 'en' }) {
 
 async function switchAction(hub, { actionKey, params = {}, values }) {
   if (actionKey !== WIDGET_ACTIONS.POWER_CYCLE) {
-    throw new ActionFailure(TEXT.noPort);
+    throw new ActionFailure(TEXT.unknownAction);
   }
   if (!values?.port) {
     // An older core drops the form and sends the action without values.

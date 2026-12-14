@@ -856,6 +856,16 @@ export class TplinkHub {
       ) {
         await this.dropClient(state);
       }
+      if (err.kind === ERROR_KINDS.POE_LEFT_OFF) {
+        // Shown off at once, not at the next reading.
+        state.reading = {
+          ...state.reading,
+          ports: state.reading.ports.map((p) =>
+            p.port === port && p.poe ? { ...p, poe: { ...p.poe, enabled: false, powerW: 0 } } : p,
+          ),
+        };
+        await this.publishStates();
+      }
       throw new ActionFailure(
         inEvery((language) =>
           ACTION_TEXT.failed[language](name, pick(ERROR_TEXT[err.kind], language)),
