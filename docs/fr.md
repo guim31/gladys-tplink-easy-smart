@@ -87,9 +87,9 @@ Un appareil par port suivi (« Garage port 3 ») :
   utilisable seulement si la commande du PoE est autorisée), et **Puissance
   PoE** : ce qu'il délivre, en watts.
 
-Après avoir coché ou décoché **Autoriser la commande du PoE**, utilisez
-**Mettre à jour** sur les ports dans l'onglet Découverte pour que les
-fonctionnalités PoE suivent.
+L'interrupteur **PoE** s'affiche même quand **Autoriser la commande du PoE**
+est décoché : une commande est alors refusée avec un message, et rien
+n'atteint le switch.
 
 ## Tableau de bord
 

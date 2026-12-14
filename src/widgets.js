@@ -98,13 +98,7 @@ function stateOf(hub, settings) {
 }
 
 /** "Port 3 · nas", or "Port 3". */
-const portLabel = (port, language) =>
-  fit(
-    port.name
-      ? `${t(TEXT.port, language)} ${port.port} · ${port.name}`
-      : `${t(TEXT.port, language)} ${port.port}`,
-    40,
-  );
+const portLabel = (port, language) => fit(`${t(TEXT.port, language)} ${port.port}`, 40);
 
 function portRow(port, showPoe, language) {
   const poe = showPoe && port.poe;
@@ -230,7 +224,7 @@ async function getSwitch(hub, { settings = {}, language = 'en' }) {
 
 async function switchAction(hub, { actionKey, params = {}, values }) {
   if (actionKey !== WIDGET_ACTIONS.POWER_CYCLE) {
-    throw new Error(`Unknown action ${actionKey}`);
+    throw new ActionFailure(TEXT.noPort);
   }
   if (!values?.port) {
     // An older core drops the form and sends the action without values.

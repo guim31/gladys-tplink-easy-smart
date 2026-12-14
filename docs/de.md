@@ -87,8 +87,9 @@ Ein Gerät pro überwachtem Port („Garage Port 3“):
   nutzbar, wenn die PoE-Steuerung erlaubt ist), und **PoE-Leistung**: was er
   liefert, in Watt.
 
-Nachdem du **PoE-Steuerung erlauben** geändert hast, nutze **Aktualisieren**
-an den Ports im Tab Erkennung, damit die PoE-Funktionen folgen.
+Der Schalter **PoE** erscheint auch, wenn **PoE-Steuerung erlauben** aus ist:
+Ein Befehl wird dann mit einer Meldung abgelehnt, und nichts erreicht den
+Switch.
 
 ## Dashboard
 

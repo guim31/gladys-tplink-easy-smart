@@ -187,6 +187,10 @@ export class FakeSwitch {
     const form = new URLSearchParams(body);
 
     if (url.pathname === '/' && request.method === 'GET') {
+      if (this.generation === 'ip' && this.session === 'ip') {
+        // Logged in from this address: "/" is the interface itself.
+        return this.send(response, 200, '<html><frameset><frame src="menu.htm"></frameset></html>');
+      }
       const headers = {};
       if (this.generation === 'cookie') {
         const id = `S${Math.random().toString(36).slice(2, 12)}`;

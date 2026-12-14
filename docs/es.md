@@ -86,8 +86,9 @@ Un dispositivo por puerto seguido («Garage puerto 3»):
   solo se puede usar si el control del PoE está permitido), y **Potencia PoE**:
   lo que entrega, en vatios.
 
-Tras marcar o desmarcar **Permitir el control del PoE**, use **Actualizar** en
-los puertos de la pestaña Descubrimiento para que las funciones PoE sigan.
+El interruptor **PoE** aparece aunque **Permitir el control del PoE** esté
+desmarcado: una orden se rechaza entonces con un mensaje, y nada llega al
+switch.
 
 ## Panel de control
 

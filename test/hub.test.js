@@ -178,7 +178,7 @@ test('PoE control off (the default): every command is refused in red', async (t)
   const w = await world(t);
   await createAll(w);
   const { device, feature } = poeFeature(w, 1);
-  assert.equal(feature.read_only, true);
+  assert.equal(feature.read_only, false, 'published controllable, refused by the hub');
   const ack = await w.fake.setValue(device, feature, 0);
   assert.equal(ack.success, false);
   assert.match(ack.error.fr, /Autoriser la commande du PoE/);
@@ -222,14 +222,23 @@ test('PoE control allowed: the feature, the scene actions and their failures', a
     ],
   );
   assert.deepEqual(w.sleeps, [5000]);
-  // A port device chosen instead of the switch: its own port.
+  // A port device chosen instead of the switch: its own port, never another.
   ack = await w.fake.sceneAction('set_poe_port', {
     switch: portIdsOf(w.gladys, 1).device,
-    port: 7,
+    port: 1,
     state: 'off',
   });
   assert.equal(ack.success, true, JSON.stringify(ack.error));
   assert.equal(w.switch.posts.at(-1).sel_1, '1');
+  const posts = w.switch.posts.length;
+  ack = await w.fake.sceneAction('set_poe_port', {
+    switch: portIdsOf(w.gladys, 1).device,
+    port: 3,
+    state: 'off',
+  });
+  assert.equal(ack.success, false);
+  assert.match(ack.error.fr, /Cet appareil est le port 1, pas le port 3/);
+  assert.equal(w.switch.posts.length, posts);
 
   // A port without PoE, an unknown switch, a read-only feature: refused in red.
   ack = await w.fake.sceneAction('power_cycle_poe_port', { switch: sw, port: 6 });

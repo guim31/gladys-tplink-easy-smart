@@ -138,14 +138,16 @@ export class SwitchClient {
     this.cookies.clear();
     const page = await this.send(PAGES.login);
     const shown = page.status === 200 ? parseLoginPage(page.text) : null;
-    if (!shown) {
-      throw new TplinkError(
-        ERROR_KINDS.UNSUPPORTED,
-        `no Easy Smart login page at this address (HTTP ${page.status})`,
-        { status: page.status },
-      );
+    if (!shown && page.status === 200) {
+      // Older firmware binds the session to the client address: after a
+      // restart without logout, "/" serves the interface itself.
+      const system = await this.send(PAGES.system);
+      if (system.status === 200 && readVariables(system.text).info_ds !== undefined) {
+        this.loggedIn = true;
+        return;
+      }
     }
-    if (shown.error === 6) {
+    if (shown?.error === 6) {
       // A POST now would set the password of the switch.
       throw new TplinkError(ERROR_KINDS.PASSWORD_CHANGE, LOGIN_ERRORS[6][1]);
     }
@@ -166,9 +168,13 @@ export class SwitchClient {
     }
     const result = answer.status === 200 ? parseLoginPage(answer.text) : null;
     if (!result) {
-      throw new TplinkError(ERROR_KINDS.PROTOCOL, `login answered HTTP ${answer.status}`, {
-        status: answer.status,
-      });
+      throw new TplinkError(
+        shown ? ERROR_KINDS.PROTOCOL : ERROR_KINDS.UNSUPPORTED,
+        shown
+          ? `login answered HTTP ${answer.status}`
+          : `no Easy Smart login page at this address (HTTP ${page.status})`,
+        { status: answer.status },
+      );
     }
     if (result.error === 0) {
       this.loggedIn = true;
@@ -299,16 +305,18 @@ export class SwitchClient {
     }
     const fields = SwitchClient.poeFields(current, on);
     try {
-      const response = await this.send(PAGES.poeSet, {
-        method: 'POST',
-        fields,
-        referer: PAGES.poe,
-      });
-      if (response.status !== 200) {
-        throw new TplinkError(ERROR_KINDS.PROTOCOL, `PoE change answered HTTP ${response.status}`, {
-          status: response.status,
-        });
-      }
+      return await this.sendPoe(port, on, fields);
+    } catch (err) {
+      err.sent = true; // the command may have reached the switch
+      throw err;
+    }
+  }
+
+  async sendPoe(port, on, fields) {
+    try {
+      // Whatever the answer (a page, a redirection, an error), the PoE page
+      // read back below tells whether the change was applied.
+      await this.send(PAGES.poeSet, { method: 'POST', fields, referer: PAGES.poe });
     } catch (err) {
       if (!RESET_CODES.has(err.code)) {
         throw err;
@@ -332,12 +340,45 @@ export class SwitchClient {
     return this.exclusive(() => this.postPoe(port, on));
   }
 
-  /** Cut the PoE of a port, wait, turn it on again (these switches have no "power cycle"). */
+  /**
+   * Cut the PoE of a port, wait, turn it on again (these switches have no
+   * "power cycle"). Once the "off" may have reached the switch, the "on" is
+   * always attempted, three times: a restart never leaves a camera unpowered
+   * without saying so.
+   */
   cyclePoe(port, pauseMs = 5000) {
     return this.exclusive(async () => {
-      await this.postPoe(port, false);
+      let offError = null;
+      try {
+        await this.postPoe(port, false);
+      } catch (err) {
+        if (!err.sent) {
+          throw err; // nothing was sent: the port is as it was
+        }
+        offError = err;
+      }
       await this.sleep(pauseMs);
-      return this.postPoe(port, true);
+      let lastError = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const after = await this.postPoe(port, true);
+          if (offError) {
+            // On again, but the "off" was not confirmed: maybe no restart.
+            throw offError;
+          }
+          return after;
+        } catch (err) {
+          if (err === offError) {
+            throw err;
+          }
+          lastError = err;
+          await this.sleep(pauseMs);
+        }
+      }
+      throw new TplinkError(
+        ERROR_KINDS.POE_LEFT_OFF,
+        `PoE of port ${port} may be left off: ${lastError?.message ?? 'no answer'}`,
+      );
     });
   }
 

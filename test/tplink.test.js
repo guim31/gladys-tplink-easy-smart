@@ -245,6 +245,75 @@ test('restart: off, a pause, on', async (t) => {
   assert.deepEqual(pauses, [5000]);
 });
 
+test('older firmware, a session left open (restart without logout): used, no failure', async (t) => {
+  const { fake, client } = await start(t, 'TL-SG108E');
+  await client.read();
+  const fresh = new SwitchClient({
+    target: client.target,
+    username: USERNAME,
+    password: PASSWORD,
+    timeoutMs: 2000,
+  });
+  const reading = await fresh.read();
+  assert.equal(reading.ports.length, 8);
+  assert.equal(fake.logins, 1, 'no new login needed');
+});
+
+test('a PoE command answered by a redirection: the state read back decides', async (t) => {
+  const { fake, client } = await start(t, 'TL-SG108PE');
+  const handle = fake.handle.bind(fake);
+  fake.handle = async (request, response) => {
+    if (request.url === '/poe_port_config.cgi') {
+      const body = await new Promise((resolve) => {
+        const chunks = [];
+        request.on('data', (c) => chunks.push(c));
+        request.on('end', () => resolve(Buffer.concat(chunks).toString()));
+      });
+      fake.setPoe(Number(/sel_(\d+)/.exec(body)[1]), /name_pstate=2/.test(body));
+      response.writeHead(302, { Location: '/PoeConfigRpm.htm' });
+      return response.end();
+    }
+    return handle(request, response);
+  };
+  const after = await client.setPoe(1, false);
+  assert.equal(after.ports.get(1).enabled, false);
+});
+
+test('restart: the "on" is retried, and a port left off is said so', async (t) => {
+  const { fake, client } = await start(t, 'TL-SG108PE');
+  let refusals = 1;
+  const setPoe = fake.setPoe.bind(fake);
+  fake.setPoe = (port, on) => {
+    if (on && refusals > 0) {
+      refusals -= 1;
+      return; // the first "on" is not applied
+    }
+    setPoe(port, on);
+  };
+  const after = await client.cyclePoe(2, 10);
+  assert.equal(after.ports.get(2).enabled, true);
+  assert.deepEqual(
+    fake.posts.map((p) => p.name_pstate),
+    ['1', '2', '2'],
+  );
+
+  refusals = 10;
+  await assert.rejects(client.cyclePoe(1, 10), { kind: ERROR_KINDS.POE_LEFT_OFF });
+  assert.deepEqual(
+    fake.posts.slice(3).map((p) => p.name_pstate),
+    ['1', '2', '2', '2'],
+  );
+
+  // The "off" read back fails (the switch went silent): the "on" is still tried.
+  fake.setPoe = setPoe;
+  fake.ignorePoe = true;
+  await assert.rejects(client.cyclePoe(2, 10), { kind: ERROR_KINDS.NOT_APPLIED });
+  assert.deepEqual(
+    fake.posts.slice(7).map((p) => p.name_pstate),
+    ['1', '2'],
+  );
+});
+
 test('logout closes the session', async (t) => {
   const { fake, client } = await start(t, 'TL-SG108E');
   await client.read();

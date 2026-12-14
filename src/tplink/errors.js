@@ -19,6 +19,8 @@ export const ERROR_KINDS = Object.freeze({
   SETTING_UNREAD: 'setting_unread',
   // A command was sent, but the switch read again does not show it applied.
   NOT_APPLIED: 'not_applied',
+  // A restart turned the PoE of a port off and could not turn it on again.
+  POE_LEFT_OFF: 'poe_left_off',
   // The switch answered something unexpected.
   PROTOCOL: 'protocol',
 });

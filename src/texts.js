@@ -100,6 +100,12 @@ export const ERROR_TEXT = {
     de: 'kein TP-Link-Easy-Smart-Switch unter dieser Adresse (siehe Dokumentation)',
     es: 'no hay un switch TP-Link Easy Smart en esta dirección (consulte la documentación)',
   },
+  [ERROR_KINDS.POE_LEFT_OFF]: {
+    en: 'PoE of the port may be left OFF: turn it on again',
+    fr: 'le PoE du port est peut-être resté COUPÉ : rallumez-le',
+    de: 'das PoE des Ports ist eventuell noch AUS: Schalte es wieder ein',
+    es: 'el PoE del puerto puede haber quedado APAGADO: vuelva a encenderlo',
+  },
   [ERROR_KINDS.NOT_APPLIED]: {
     en: 'the switch did not apply the command (state read again unchanged)',
     fr: "le switch n'a pas appliqué la commande (état relu inchangé)",
@@ -183,6 +189,14 @@ export const ACTION_TEXT = {
     fr: (port) => `Le port ${port} de ce switch n'a pas de PoE.`,
     de: (port) => `Port ${port} dieses Switches hat kein PoE.`,
     es: (port) => `El puerto ${port} de este switch no tiene PoE.`,
+  },
+  portMismatch: {
+    en: (device, port) => `This device is port ${device}, not port ${port}: choose the switch.`,
+    fr: (device, port) =>
+      `Cet appareil est le port ${device}, pas le port ${port} : choisissez le switch.`,
+    de: (device, port) => `Dieses Gerät ist Port ${device}, nicht Port ${port}: Wähle den Switch.`,
+    es: (device, port) =>
+      `Este dispositivo es el puerto ${device}, no el ${port}: elija el switch.`,
   },
   notRead: {
     en: 'The switch has not been read yet: try again in a minute.',

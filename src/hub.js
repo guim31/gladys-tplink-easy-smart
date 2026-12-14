@@ -812,6 +812,18 @@ export class TplinkHub {
     if (!state.reading) {
       throw new ActionFailure(state.error ? this.failureOf(state) : ACTION_TEXT.notRead);
     }
+    if (
+      target.port !== null &&
+      port !== undefined &&
+      port !== null &&
+      port !== '' &&
+      Number(port) !== target.port
+    ) {
+      // A port device chosen with another port number: ambiguous, refused.
+      throw new ActionFailure(
+        inEvery((language) => ACTION_TEXT.portMismatch[language](target.port, String(port))),
+      );
+    }
     const wanted = target.port ?? port;
     const number = Number(wanted);
     const known = state.reading.ports.find((p) => p.port === number);
@@ -839,7 +851,8 @@ export class TplinkHub {
       if (
         err.kind !== ERROR_KINDS.UNREACHABLE &&
         err.kind !== ERROR_KINDS.SETTING_UNREAD &&
-        err.kind !== ERROR_KINDS.NOT_APPLIED
+        err.kind !== ERROR_KINDS.NOT_APPLIED &&
+        err.kind !== ERROR_KINDS.POE_LEFT_OFF
       ) {
         await this.dropClient(state);
       }

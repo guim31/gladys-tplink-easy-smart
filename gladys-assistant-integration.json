@@ -452,7 +452,7 @@
         "de": "Nur wenn „PoE-Steuerung erlauben“ in der Konfiguration aktiviert ist.",
         "es": "Solo si «Permitir el control del PoE» está marcado en la configuración."
       },
-      "timeout_seconds": 30,
+      "timeout_seconds": 60,
       "fields": [
         {
           "key": "switch",
@@ -527,7 +527,7 @@
         "de": "Schaltet das PoE des Ports 5 Sekunden aus: Das versorgte Gerät startet neu. Nur wenn die PoE-Steuerung erlaubt ist.",
         "es": "Corta el PoE del puerto 5 segundos: el dispositivo que alimenta se reinicia. Solo si el control del PoE está permitido."
       },
-      "timeout_seconds": 30,
+      "timeout_seconds": 60,
       "fields": [
         {
           "key": "switch",
@@ -573,7 +573,7 @@
         "es": "Puertos activos, potencia PoE y estado de cada puerto; un botón reinicia el PoE de un puerto."
       },
       "icon": "server",
-      "action_timeout_seconds": 30,
+      "action_timeout_seconds": 60,
       "settings": [
         {
           "key": "switch",

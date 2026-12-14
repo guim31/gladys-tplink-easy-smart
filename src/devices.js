@@ -8,8 +8,11 @@
 //     (datarate/rate, Mbit/s, 0 without link), packets received and sent per
 //     second (counter-sensor/integer, from the counters of two readings),
 //     errors (counter-sensor/integer, bad packets since the counters were
-//     cleared); on a PoE port, PoE (switch/binary, controllable only when
-//     "Allow PoE control" is ticked) and the power it delivers (W).
+//     cleared); on a PoE port, PoE (switch/binary) and the power it
+//     delivers (W). The PoE is always published controllable: Gladys does not
+//     offer "Update" for a change of read_only alone, so a feature added read
+//     only would stay so. The hub refuses the command (in red) unless "Allow
+//     PoE control" is ticked.
 //
 // Identity (external ids, permanent): the MAC address of the switch, never
 // the address typed in the configuration; a port adds its number.
@@ -238,9 +241,9 @@ export function buildSwitchDevice(gladys, info, { language }) {
 
 /**
  * The discovery payload of a port of a switch.
- * @param {object} options { language, allowPoeControl }
+ * @param {object} options { language }
  */
-export function buildPortDevice(gladys, info, { port, poe }, { language, allowPoeControl }) {
+export function buildPortDevice(gladys, info, { port, poe }, { language }) {
   const ids = portIds(gladys, info.id, port);
   const n = names(language);
   const make = featureMakers(ids);
@@ -268,8 +271,8 @@ export function buildPortDevice(gladys, info, { port, poe }, { language, allowPo
         type: DEVICE_FEATURE_TYPES.SWITCH.BINARY,
         min: 0,
         max: 1,
-        read_only: !allowPoeControl,
-        has_feedback: allowPoeControl,
+        read_only: false,
+        has_feedback: true,
         keep_history: true,
       }),
       make.power(PORT_FEATURES.POE_POWER, n.poePower, MAX_PORT_POWER_W),

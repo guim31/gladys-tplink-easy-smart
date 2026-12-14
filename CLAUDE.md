@@ -151,7 +151,11 @@ code de ce dépôt. Compléter ce fichier quand un nouveau piège est découvert
 - **Aucune commande d'appareil ne permet un choix multiple** : un `text/select` n'a qu'un choix
   actif.
 - Un changement de structure fait proposer « Mettre à jour » dans l'onglet Découverte
-  (`structure_changed`). Un changement des seules `supported_options` ne le déclenche pas.
+  (`structure_changed`). Un changement des seules `supported_options` ne le déclenche pas, ni un
+  changement de `read_only` ou `has_feedback` (`featureSignature` de 5.3.0 ne compare que
+  external_id, catégorie, type, unité, min, max, step) : une fonctionnalité ajoutée en lecture seule
+  le reste. D'où le PoE publié toujours pilotable ici, la commande refusée par le hub tant qu'elle
+  n'est pas autorisée.
 - **Jauge** : l'aiguille se place par `(value - min) / (max - min)` des bornes de la
   fonctionnalité. `gauge_min`/`gauge_max` ne pilotent que les couleurs, et le cœur n'applique
   jamais `min`/`max` en écriture : ce sont des bornes d'affichage. Une valeur signée exige des
@@ -286,6 +290,9 @@ Protocole repris de `vmakeev/hass_tplink_easy_smart` (MIT) ; pages du TL-SG108E 
   un POST fixerait alors le mot de passe, jamais envoyé**.
 - Deux générations : anciens firmwares, session liée à l'adresse IP du client, sans cookie ; récents
   (2020 et après), cookie `H_P_SSID` et `Referer` vérifié. Le client envoie toujours les deux.
+- Ancien firmware, session encore ouverte pour l'adresse (redémarrage sans déconnexion) : `GET /`
+  sert l'interface et non la page de connexion ; le client lit alors `SystemInfoRpm.htm` et garde la
+  session.
 - Session expirée ou prise par un navigateur : toute page renvoie la page de connexion (200). Le client
   se reconnecte une fois ; une seconde page de connexion est une erreur, pas une boucle.
 - `PortStatisticsRpm.htm` : `max_port_num`, `all_info.state`, `link_status` (0 sans lien, 2-6 de
@@ -298,6 +305,7 @@ Protocole repris de `vmakeev/hass_tplink_easy_smart` (MIT) ; pages du TL-SG108E 
   (lu + 1), `name_ppowerlimit` (1 auto, 2-5 classes avec `name_ppowerlimit2` « (4w) »…, 6 manuel avec
   la valeur en W), `sel_<port>=1`, `applay=Apply` (sic). Les réglages du port sont renvoyés tels que
   lus. Certains firmwares coupent la connexion au lieu de répondre : **la page PoE relue tranche**,
-  et une commande non appliquée lève `NOT_APPLIED`. Pas de « power cycle » natif : arrêt, 5 s, marche.
+  et une commande non appliquée lève `NOT_APPLIED`. Pas de « power cycle » natif : arrêt, 5 s, marche ;
+  dès que l'arrêt a pu partir, la remise en marche est tentée trois fois, sinon `POE_LEFT_OFF`.
 - Non vérifié sur le matériel : la valeur de `name_ppowerlimit2` en mode auto (omise ici), le
   comportement exact des firmwares 2024-2025 (connexion chiffrée signalée par certains projets).

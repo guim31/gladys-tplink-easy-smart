@@ -83,8 +83,9 @@ One device per port followed ("Garage port 3"):
   only when PoE control is allowed), and **PoE power**: what it delivers, in
   watts.
 
-After ticking or unticking **Allow PoE control**, use **Update** on the ports
-in the Discovery tab so that the PoE features follow.
+The **PoE** switch shows on the dashboard even when **Allow PoE control** is
+off: a command is then refused with a message, and nothing reaches the
+switch.
 
 ## Dashboard
 

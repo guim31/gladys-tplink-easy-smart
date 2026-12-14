@@ -95,13 +95,11 @@ for (const scenario of scenarios) {
             'boolean',
             `${at}: has_feedback must be a boolean`,
           );
-          // Only the PoE of a port can be controllable, and only when allowed.
+          // Only the PoE of a port is controllable, always: Gladys offers no
+          // "Update" for read_only alone, the hub refuses when not allowed.
           const controllable = feature.external_id.endsWith(':poe');
-          assert.equal(
-            feature.read_only,
-            !(controllable && scenario.extra.allow_poe_control === true),
-            `${at}: read_only`,
-          );
+          assert.equal(feature.read_only, !controllable, `${at}: read_only`);
+          assert.equal(feature.has_feedback, controllable, `${at}: has_feedback`);
           if (feature.unit !== undefined) {
             assert.ok(table.units.includes(feature.unit), `${at}: unknown unit ${feature.unit}`);
             const allowed = table.units_by_category[feature.category];
