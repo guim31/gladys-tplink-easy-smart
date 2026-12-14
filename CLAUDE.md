@@ -31,16 +31,22 @@ pushing.
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
+index.js                          SDK wiring only (src/app.js registers the handlers)
+src/app.js                        every SDK handler, the hub behind them
 src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
+src/hub.js                        the switches: timer, states, triggers, PoE commands, report
+src/devices.js                    the Gladys devices: one per switch, one per port followed
+src/tplink/client.js              one switch: login, pages, PoE commands read back, session
+src/tplink/parse.js               reader of the JavaScript variables of the pages (never evaluated)
+src/tplink/http.js                one HTTP request (node:http, no redirect followed)
+src/tplink/errors.js              error kinds (unreachable, auth, sessions, password change...)
+src/scenes.js                     scene action handlers (manifest `scene_actions`)
+src/widgets.js                    dashboard widget handler (manifest `widgets`)
+src/texts.js                      four-language texts of the code
+gladys-assistant-integration.json manifest: name, config_schema, actions, triggers, widget...
+docs/{en,fr,de,es}.md             user documentation, re-hosted by Gladys (mandatory)
+test/helpers/fakeSwitch.js        a fake switch: real HTTP server, both firmware generations
+test/fixtures/switches/           pages of a TL-SG108E (real capture) and a TL-SG108PE (anonymized)
 .github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
 ```
 
@@ -58,8 +64,8 @@ test/                             node --test, against the SDK's fake Gladys (in
   one, `0`/`0` for a feature without a range (text, image...). A missing one
   can pass the publication on a core that does not check it, then fail when
   the user clicks "Add" (HTTP 422 `t_device_feature.min cannot be null`). The
-  SDK's fake Gladys refuses it on publication, and `test/devices.test.js`
-  checks them.
+  SDK's fake Gladys refuses it on publication, and
+  `test/gladys-rules.test.js` checks them.
 - **The container rootfs is read-only.** Write only under `/data`, the one
   writable volume. Never log tokens, passwords or API keys.
 - **Versions belong to the Release workflow** (Actions → Release). Never edit
@@ -78,8 +84,9 @@ test/                             node --test, against the SDK's fake Gladys (in
   `type: "provider"`: 5.1.0). `test/manifest.test.js` ties the manifest to the
   code (defaults, action, scene and widget handlers): change both sides
   together.
-- **User-facing text** is bilingual (English and French): action messages,
-  manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
+- **User-facing text** exists in English, French, German and Spanish: action
+  messages, manifest texts, feature names, and `docs/{en,fr,de,es}.md`, kept in
+  sync (`test/i18n.test.js`).
 - **Style.** Prettier formats, ESLint catches mistakes. Comments explain why,
   in English. Tests never touch the network.
 
@@ -144,7 +151,11 @@ code de ce dépôt. Compléter ce fichier quand un nouveau piège est découvert
 - **Aucune commande d'appareil ne permet un choix multiple** : un `text/select` n'a qu'un choix
   actif.
 - Un changement de structure fait proposer « Mettre à jour » dans l'onglet Découverte
-  (`structure_changed`). Un changement des seules `supported_options` ne le déclenche pas.
+  (`structure_changed`). Un changement des seules `supported_options` ne le déclenche pas, ni un
+  changement de `read_only` ou `has_feedback` (`featureSignature` de 5.3.0 ne compare que
+  external_id, catégorie, type, unité, min, max, step) : une fonctionnalité ajoutée en lecture seule
+  le reste. D'où le PoE publié toujours pilotable ici, la commande refusée par le hub tant qu'elle
+  n'est pas autorisée.
 - **Jauge** : l'aiguille se place par `(value - min) / (max - min)` des bornes de la
   fonctionnalité. `gauge_min`/`gauge_max` ne pilotent que les couleurs, et le cœur n'applique
   jamais `min`/`max` en écriture : ce sont des bornes d'affichage. Une valeur signée exige des
@@ -259,3 +270,42 @@ long, et sur un « Sie »/« Ihr… » de politesse en allemand. Le store exige 
 - Docs `en`, `fr`, `de`, `es` avec les mêmes sections.
 - Chauffe, ouverture, sécurité : ne rien rendre pilotable « comme un thermostat » ou par un assistant
   vocal quand une erreur serait dangereuse (leçon d'OctoPrint).
+
+## TP-Link Easy Smart : protocole et pièges (12/2026)
+
+Protocole repris de `vmakeev/hass_tplink_easy_smart` (MIT) ; pages du TL-SG108E capturées par
+`Jitsusama/core.nix` (MIT) ; codes de connexion et piège du compte réinitialisé documentés par
+`ebenezer-isaac/tplink-easysmart-mcp` (MIT).
+
+- Pas d'API : l'interface web, en HTTP. L'utilitaire « Easy Smart Configuration Utility » parle un
+  protocole UDP en broadcast, que le réseau en pont du bac à sable ne laisse pas passer.
+- Chaque page commence par un bloc `<script>` de `var x = …;` (objets aux clés sans guillemets,
+  tableaux, `new Array(…)`), lu par un petit lecteur de littéraux (`src/tplink/parse.js`), **jamais
+  évalué** : la description du switch est libre (guillemets, `;`, `</script>`).
+- Connexion : `GET /` (page de connexion ; les firmwares récents y posent le cookie `H_P_SSID`, sans
+  lequel la connexion est ignorée en silence), puis `POST /logon.cgi` `username`, `password`,
+  `logon=Login`, avec `Referer: …/Logout.htm`. La réponse est la page de connexion, `logonInfo[0]` le
+  résultat : 0 accepté (ou ignoré : la page suivante le dit), 1 mauvais identifiants, 2 utilisateur
+  interdit, 3-4 trop d'utilisateurs, 5 délai, **6 mot de passe à changer après une réinitialisation :
+  un POST fixerait alors le mot de passe, jamais envoyé**.
+- Deux générations : anciens firmwares, session liée à l'adresse IP du client, sans cookie ; récents
+  (2020 et après), cookie `H_P_SSID` et `Referer` vérifié. Le client envoie toujours les deux.
+- Ancien firmware, session encore ouverte pour l'adresse (redémarrage sans déconnexion) : `GET /`
+  sert l'interface et non la page de connexion ; le client lit alors `SystemInfoRpm.htm` et garde la
+  session.
+- Session expirée ou prise par un navigateur : toute page renvoie la page de connexion (200). Le client
+  se reconnecte une fois ; une seconde page de connexion est une erreur, pas une boucle.
+- `PortStatisticsRpm.htm` : `max_port_num`, `all_info.state`, `link_status` (0 sans lien, 2-6 de
+  10 M semi à 1000 M), `pkts` (4 compteurs par port : tx bons, tx erreurs, rx bons, rx erreurs),
+  tableaux complétés de 2 zéros. Des **paquets**, pas d'octets : pas de débit en Mbit/s.
+- `PoeConfigRpm.htm` (modèles « P » seulement, sondé une fois) : `poe_port_num`, `portConfig`
+  (`state` 1 activé, `priority` 0-2, `powerlimit` en dixièmes de W, 330 = auto, 40/70/154/300 =
+  classes, `power`, `voltage` en dixièmes), `globalConfig`.
+- Commande PoE : `POST /poe_port_config.cgi` `name_pstate` (2 marche, 1 arrêt), `name_ppriority`
+  (lu + 1), `name_ppowerlimit` (1 auto, 2-5 classes avec `name_ppowerlimit2` « (4w) »…, 6 manuel avec
+  la valeur en W), `sel_<port>=1`, `applay=Apply` (sic). Les réglages du port sont renvoyés tels que
+  lus. Certains firmwares coupent la connexion au lieu de répondre : **la page PoE relue tranche**,
+  et une commande non appliquée lève `NOT_APPLIED`. Pas de « power cycle » natif : arrêt, 5 s, marche ;
+  dès que l'arrêt a pu partir, la remise en marche est tentée trois fois, sinon `POE_LEFT_OFF`.
+- Non vérifié sur le matériel : la valeur de `name_ppowerlimit2` en mode auto (omise ici), le
+  comportement exact des firmwares 2024-2025 (connexion chiffrée signalée par certains projets).

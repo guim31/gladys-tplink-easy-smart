@@ -1,169 +1,244 @@
 // -----------------------------------------------------------------------------
-// Dashboard widgets (SDK v0.14+, Gladys 5.1+).
+// Dashboard widget (manifest `widgets`, Gladys 5.2+ for the button form):
 //
-// A widget puts the integration's own data on the Gladys dashboard without a
-// dedicated core widget. The manifest `widgets` field declares its identity
-// (key, label, icon, optional per-instance `settings`); at runtime the
-// integration returns a DECLARATIVE content — `text`, `value`, `gauge`,
-// `status`, `chart`, `card-list`, `image`, `button` — that the core renders
-// with its own theme, dark mode and translations. No HTML, no CSS.
+//   - `switch`: one switch (chosen in the settings, else the first one): its
+//     name, the ports up, the total PoE power, then a row per port (speed,
+//     PoE power), the connected ports only unless "All the ports" is chosen.
+//     When "Allow PoE control" is ticked, a "Restart a PoE port" button opens
+//     a form to choose the port, then cuts its PoE for a moment (confirmed).
 //
-// Each entry of WIDGETS is keyed by the widget `key` and exposes:
-//   - get(gladys, { settings, language, units, config }): the content,
-//     registered by index.js with `gladys.onWidgetGet(key, ...)`;
-//   - action(gladys, { actionKey, params, settings, config }) (optional): a
-//     tapped `button` carrying an `action`, registered with
-//     `gladys.onWidgetAction`.
-//
-// Check your contents in the tests with `validateWidgetContent` (exported by
-// the SDK, see test/widgets.test.js), or run with DEBUG=gladys-integration-sdk
-// to have the SDK log every violation of the vocabulary and the budget.
+// Every figure is sent as a value, not bound to a device feature: the widget
+// works before the switch is added to Gladys. Budget of the core: 8
+// components, 2 texts; a status list shows 10 rows.
 // -----------------------------------------------------------------------------
 
-import {
-  createLogger,
-  DEVICE_FEATURE_CATEGORIES,
-  DEVICE_TRANSPORTS,
-  WIDGET_COLORS,
-} from '@gladysassistant/integration-sdk';
-import { identifyDevice } from './devices/index.js';
-import { weatherStation } from './devices/weatherStation.js';
-import { plug } from './devices/plug.js';
-import { light } from './devices/light.js';
+import { WIDGET_COLORS } from '@gladysassistant/integration-sdk';
+import { TplinkHub, WIDGET_KEYS } from './hub.js';
+import { ERROR_KINDS } from './tplink/errors.js';
+import { ActionFailure, ERROR_TEXT, inEvery, pick } from './texts.js';
 
-const logger = createLogger({ name: 'widgets' });
+const MAX_ROWS = 10;
 
-// Widget key, as declared in the manifest `widgets` field.
-export const DEMO_STATUS_WIDGET = 'demo_status';
+export const WIDGET_ACTIONS = Object.freeze({ POWER_CYCLE: 'power_cycle' });
 
-// Keys of the `button` actions the demo_status content declares.
-const DEMO_STATUS_ACTIONS = { IDENTIFY_LIGHT: 'identify_light' };
-
-// How the plug transport reads in the status list.
-const TRANSPORT_STATUS = {
-  [DEVICE_TRANSPORTS.LOCAL]: { value: { en: 'Local', fr: 'Locale' }, color: WIDGET_COLORS.SUCCESS },
-  [DEVICE_TRANSPORTS.CLOUD]: { value: { en: 'Cloud', fr: 'Cloud' }, color: WIDGET_COLORS.INFO },
-  [DEVICE_TRANSPORTS.UNREACHABLE]: {
-    value: { en: 'Unreachable', fr: 'Injoignable' },
-    color: WIDGET_COLORS.DANGER,
+export const TEXT = {
+  noSwitch: {
+    en: 'Enter the address and the password of your switches in the configuration of the integration.',
+    fr: "Saisissez l'adresse et le mot de passe de vos switchs dans la configuration de l'intégration.",
+    de: 'Gib die Adresse und das Passwort deiner Switches in der Konfiguration der Integration ein.',
+    es: 'Introduzca la dirección y la contraseña de sus switches en la configuración de la integración.',
+  },
+  unknownSwitch: {
+    en: 'This switch is no longer in the configuration of the integration.',
+    fr: "Ce switch n'est plus dans la configuration de l'intégration.",
+    de: 'Dieser Switch ist nicht mehr in der Konfiguration der Integration.',
+    es: 'Este switch ya no está en la configuración de la integración.',
+  },
+  waiting: {
+    en: 'Waiting for the first reading of the switch…',
+    fr: 'En attente de la première lecture du switch…',
+    de: 'Warte auf die erste Abfrage des Switches…',
+    es: 'Esperando la primera lectura del switch…',
+  },
+  noPortUp: {
+    en: 'No port connected.',
+    fr: 'Aucun port connecté.',
+    de: 'Kein Port verbunden.',
+    es: 'Ningún puerto conectado.',
+  },
+  portsUp: { en: 'Ports up', fr: 'Ports actifs', de: 'Ports aktiv', es: 'Puertos activos' },
+  poe: { en: 'PoE', fr: 'PoE', de: 'PoE', es: 'PoE' },
+  port: { en: 'Port', fr: 'Port', de: 'Port', es: 'Puerto' },
+  down: { en: 'Down', fr: 'Déconnecté', de: 'Getrennt', es: 'Desconectado' },
+  poeOff: { en: 'PoE off', fr: 'PoE coupé', de: 'PoE aus', es: 'PoE apagado' },
+  more: { en: 'more ports', fr: 'autres ports', de: 'weitere Ports', es: 'puertos más' },
+  unreachable: { en: 'Unreachable', fr: 'Injoignable', de: 'Nicht erreichbar', es: 'Inaccesible' },
+  error: { en: 'Error', fr: 'Erreur', de: 'Fehler', es: 'Error' },
+  restart: {
+    en: 'Restart a PoE port',
+    fr: 'Redémarrer un port PoE',
+    de: 'PoE-Port neu starten',
+    es: 'Reiniciar un puerto PoE',
+  },
+  restartPort: {
+    en: 'Port to restart',
+    fr: 'Port à redémarrer',
+    de: 'Neu zu startender Port',
+    es: 'Puerto que reiniciar',
+  },
+  unknownAction: {
+    en: 'Unknown action',
+    fr: 'Action inconnue',
+    de: 'Unbekannte Aktion',
+    es: 'Acción desconocida',
+  },
+  noPort: {
+    en: 'Choose the port to restart.',
+    fr: 'Choisissez le port à redémarrer.',
+    de: 'Wähle den Port, der neu gestartet werden soll.',
+    es: 'Elija el puerto que reiniciar.',
   },
 };
 
-// A live tile references a feature by its external_id: read it from the
-// discovery payload itself, so the widget and the device never disagree.
-function featureExternalId(gladys, config, blueprint, category) {
-  const device = blueprint.buildDevice(gladys, config);
-  return device.features.find((feature) => feature.category === category).external_id;
+const t = (text, language) => pick(text, language);
+export const fit = (text, max) =>
+  text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+function message(text, language, ttl = 300) {
+  return {
+    ttl_seconds: ttl,
+    components: [{ type: 'text', variant: 'body', text: t(text, language) }],
+  };
 }
 
-function plugConnectionStatus(gladys, config) {
-  const { transport, degraded } = plug.transport(gladys, config);
-  const { value, color } = TRANSPORT_STATUS[transport];
-  if (degraded) {
+const ttlOf = (hub) => Math.max(10, Math.min(3600, Math.round(hub.config.pollIntervalMs / 1000)));
+
+const isOff = (value) => value === false || value === 'false';
+
+/** The switch of the widget: the one chosen, else the first of the configuration. */
+function stateOf(hub, settings) {
+  if (settings?.switch) {
+    return hub.stateOfDevice(settings.switch);
+  }
+  return [...hub.switches.values()][0] ?? null;
+}
+
+/** "Port 3 · nas", or "Port 3". */
+const portLabel = (port, language) => fit(`${t(TEXT.port, language)} ${port.port}`, 40);
+
+function portRow(port, showPoe, language) {
+  const poe = showPoe && port.poe;
+  const watts = poe && port.poe.enabled ? ` · ${(port.poe.powerW ?? 0).toFixed(1)} W` : '';
+  if (port.link) {
     return {
-      value: { en: `${value.en} (degraded mode)`, fr: `${value.fr} (mode dégradé)` },
-      color: WIDGET_COLORS.WARNING,
+      label: portLabel(port, language),
+      icon: 'check-circle',
+      value: fit(`${port.speedMbps} Mbit/s${watts}`, 40),
+      color: WIDGET_COLORS.SUCCESS,
     };
   }
-  return { value, color };
+  return {
+    label: portLabel(port, language),
+    icon: 'minus-circle',
+    value: poe && !port.poe.enabled ? t(TEXT.poeOff, language) : t(TEXT.down, language),
+    color: WIDGET_COLORS.NEUTRAL,
+  };
+}
+
+async function getSwitch(hub, { settings = {}, language = 'en' }) {
+  if (!hub.configured()) {
+    return message(TEXT.noSwitch, language);
+  }
+  const state = stateOf(hub, settings);
+  if (!state) {
+    return message(TEXT.unknownSwitch, language);
+  }
+  if (state.reachable === null) {
+    return message(TEXT.waiting, language, 30);
+  }
+  const heading = { type: 'text', variant: 'heading', text: fit(hub.nameOf(state), 40) };
+  if (!state.reachable || !state.reading) {
+    const kind = state.error?.kind ?? ERROR_KINDS.UNREACHABLE;
+    return {
+      ttl_seconds: ttlOf(hub),
+      components: [
+        heading,
+        { type: 'text', variant: 'body', text: fit(t(ERROR_TEXT[kind], language), 300) },
+        {
+          type: 'status',
+          items: [
+            {
+              label: fit(state.target.label, 40),
+              icon: 'alert-triangle',
+              value: t(kind === ERROR_KINDS.UNREACHABLE ? TEXT.unreachable : TEXT.error, language),
+              color: WIDGET_COLORS.DANGER,
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  const { reading } = state;
+  const showPoe = !isOff(settings.show_poe);
+  const poePorts = reading.ports.filter((port) => port.poe);
+  const up = reading.ports.filter((port) => port.link).length;
+  const components = [
+    heading,
+    {
+      type: 'value',
+      value: `${up} / ${reading.ports.length}`,
+      label: t(TEXT.portsUp, language),
+      icon: 'git-merge',
+      color: up > 0 ? WIDGET_COLORS.SUCCESS : WIDGET_COLORS.NEUTRAL,
+    },
+  ];
+  if (showPoe && poePorts.length > 0) {
+    components.push({
+      type: 'value',
+      value: TplinkHub.poeTotal(reading),
+      unit: 'W',
+      label: t(TEXT.poe, language),
+      icon: 'zap',
+      color: WIDGET_COLORS.INFO,
+    });
+  }
+  const rows = reading.ports.filter((port) => settings.ports === 'all' || port.link);
+  if (rows.length === 0) {
+    components.push({ type: 'text', variant: 'caption', text: t(TEXT.noPortUp, language) });
+  } else {
+    components.push({
+      type: 'status',
+      items: rows.slice(0, MAX_ROWS).map((port) => portRow(port, showPoe, language)),
+    });
+    if (rows.length > MAX_ROWS) {
+      components.push({
+        type: 'text',
+        variant: 'caption',
+        text: `+${rows.length - MAX_ROWS} ${t(TEXT.more, language)}`,
+      });
+    }
+  }
+  if (hub.config.allowPoeControl && poePorts.length > 0 && !isOff(settings.show_restart)) {
+    components.push({
+      type: 'button',
+      label: t(TEXT.restart, language),
+      icon: 'refresh-cw',
+      style: 'secondary',
+      action: {
+        key: WIDGET_ACTIONS.POWER_CYCLE,
+        params: { switch: hub.deviceIdOf(state) },
+        confirm: true,
+        fields: [
+          {
+            key: 'port',
+            type: 'select',
+            required: true,
+            // Form texts are multi-language objects (the core picks the language).
+            label: TEXT.restartPort,
+            options: poePorts.map((port) => ({
+              value: String(port.port),
+              label: inEvery((lang) => portLabel(port, lang)),
+            })),
+          },
+        ],
+      },
+    });
+  }
+  return { ttl_seconds: ttlOf(hub), components };
+}
+
+async function switchAction(hub, { actionKey, params = {}, values }) {
+  if (actionKey !== WIDGET_ACTIONS.POWER_CYCLE) {
+    throw new ActionFailure(TEXT.unknownAction);
+  }
+  if (!values?.port) {
+    // An older core drops the form and sends the action without values.
+    throw new ActionFailure(TEXT.noPort);
+  }
+  return hub.cyclePoe(params.switch, values.port);
 }
 
 export const WIDGETS = {
-  [DEMO_STATUS_WIDGET]: {
-    // `settings` holds the per-instance values of the declared `settings`
-    // (none here); `language` and `units` are those of the user viewing the
-    // dashboard, for the values you format yourself. Multi-language objects
-    // (`{ en, fr }`) are picked by the core, like everywhere else.
-    async get(gladys, { config }) {
-      logger.debug(`onWidgetGet <- ${DEMO_STATUS_WIDGET}`);
-      return {
-        // Reload policy: the computed parts below only change with the
-        // config, and index.js nudges the widget on every (re)connection and
-        // config update (see refreshWidgets) — the TTL is just a safety net.
-        ttl_seconds: 300,
-        components: [
-          // Device-bound tiles: LIVE, they follow the published states over
-          // the core's real-time path. No TTL, no nudge involved.
-          {
-            type: 'value',
-            label: { en: 'Temperature', fr: 'Température' },
-            icon: 'thermometer',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              weatherStation,
-              DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
-            ),
-          },
-          {
-            type: 'value',
-            label: { en: 'Office plug', fr: 'Prise du bureau' },
-            icon: 'zap',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              plug,
-              DEVICE_FEATURE_CATEGORIES.ENERGY_SENSOR,
-            ),
-          },
-          // Computed rows: what the integration knows that no device feature
-          // carries. Served from the core cache until the TTL or a nudge.
-          {
-            type: 'status',
-            items: [
-              {
-                label: { en: 'Plug connection', fr: 'Connexion de la prise' },
-                icon: 'wifi',
-                ...plugConnectionStatus(gladys, config),
-              },
-              {
-                label: { en: 'Observed location', fr: 'Position observée' },
-                icon: 'map-pin',
-                value: `${config.latitude.toFixed(2)}, ${config.longitude.toFixed(2)}`,
-                color: WIDGET_COLORS.NEUTRAL,
-              },
-            ],
-          },
-          // `params` are declared HERE and sent back as-is: the handler never
-          // receives user input (a dashboard can hang on a public wall).
-          {
-            type: 'button',
-            label: { en: 'Identify the light', fr: 'Identifier la lampe' },
-            icon: 'eye',
-            style: 'secondary',
-            action: {
-              key: DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT,
-              params: { device: light.deviceExternalId(gladys) },
-            },
-          },
-        ],
-      };
-    },
-
-    // Resolve an optional toast (string or multi-language object, ≤ 200
-    // characters). After a successful action the core drops the cached
-    // content and every open dashboard refetches it: no nudge needed.
-    async action(gladys, { actionKey, params, config }) {
-      logger.info(`onWidgetAction <- ${DEMO_STATUS_WIDGET}.${actionKey}`);
-      if (actionKey === DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT) {
-        return identifyDevice(gladys, params.device, config);
-      }
-      // Throwing acks the action as failed: the message reaches the user.
-      throw new Error(`Unknown widget action: ${actionKey}`);
-    },
-  },
+  [WIDGET_KEYS.SWITCH]: { get: getSwitch, action: switchAction },
 };
-
-/**
- * Freshness nudge: ask the core to re-pull every widget NOW instead of
- * waiting for the content TTL. Call it when you KNOW a computed content
- * changed (here: the config, which drives the plug transport and the observed
- * location) — and after every (re)connection, since the nudges are
- * fire-and-forget: rate-limited core-side to 1 per 10 s per widget, dropped
- * silently while disconnected.
- */
-export function refreshWidgets(gladys) {
-  for (const key of Object.keys(WIDGETS)) {
-    gladys.requestWidgetRefresh(key);
-  }
-}
